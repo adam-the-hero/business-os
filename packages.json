@@ -483,6 +483,18 @@
       ]
     },
     {
+      "id": "coding-context-candidate",
+      "type": "playbook",
+      "version": "6.12-context-candidate",
+      "status": "candidate",
+      "repo": "playbooks",
+      "path": "playbooks/coding-candidate-context",
+      "entry": "README.md",
+      "requires": [
+        "coding"
+      ]
+    },
+    {
       "id": "gtm-1.3-candidate",
       "type": "playbook",
       "version": "1.3-candidate",
