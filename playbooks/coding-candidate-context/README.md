@@ -93,6 +93,18 @@ Evidence: TESTED LOCALLY (`tests/test_skills.py`: frontmatter, name against fold
 
 Read this table with care. The after figure leaves out everything that is read later on demand: a skill body when it is invoked, and the long documents a skill points to. `AGENTS/lead.md` is not in the after figure because its start-up duties moved to `CLAUDE.md` and the resume skill; the file itself is unchanged. A byte is not a token, a model can read more or fewer files than listed, and no run was measured. Do not read the gap as a saving. `tests/test_context_budget.py` fails when this table is out of date; regenerate it with `python3 -I tools/context_budget.py --route NAME`.
 
+## Change C: Python scripts inside skills
+
+Problem. At each resume the lead makes a dozen tool calls, and full test logs enter the context. A script bundled with a skill is executed, and only its output enters the context (skills documentation: "executed, not loaded").
+
+Change. Three scripts, called through `${CLAUDE_SKILL_DIR}` and pre-approved in the skill's `allowed-tools` (exactly that command, with arguments, nothing broader):
+
+- `playbook-resume/scripts/resume_reconcile.py`: one short JSON with branch, HEAD (SHA and tree), `git status` counts and first entries, worktrees, open PRs, CI for HEAD (through `gh`), the heavy-job store, and whether the SHA in `RESUME_POINT.md` is HEAD. Exit 0 consistent, 1 divergent or unknown, 2 error. Without `gh`, or when it fails, a reading is `unknown`, never an empty list; damaged `gh` JSON is an error. `heavy_run.py` has no read-only status command (checked in the code of v6.11 and of the 6.12 candidate), so the script reads the store files itself; a job running right now is not detected.
+- `playbook-freeze-and-verify/scripts/test_digest.py -- COMMAND`: runs the command, writes the full log to a file, ends with the command's own exit code, and prints the exact command, code, time, counts (unittest, pytest, jest, go test, otherwise `unknown`), failed test names, and the last lines only on failure. `--timeout` ends the command (exit 124) and SIGINT, SIGTERM and SIGHUP end it too (128 plus the signal). It makes no new process group, so it also works inside `heavy_run.py -- ...` (tested); there its default log is in the run's private TMPDIR, which the runner removes, so pass `--log-file` to keep it.
+- `playbook-freeze-and-verify/scripts/ci_poll.py RUN_ID`: watches one CI run with `gh run view --json` at a fixed interval (default 120 s, at most 60 minutes), prints a line only when the state changes, and holds one lock per run so a second poller of the same run refuses to start. Exit 0 success, 1 any other conclusion, 75 time limit, 2 error.
+
+All three are Python 3.9 or later, standard library only, no shell, every subprocess has a time limit, and they mark their result `self_attested_only`. Evidence: TESTED LOCALLY (`tests/test_resume_reconcile.py`, `tests/test_test_digest.py`, `tests/test_ci_poll.py`, with fake `git` and `gh` on `PATH`; negative controls include a failing command, no `gh`, damaged JSON, a timeout, a signal and a second poller). Against real `gh` they were only tried read-only by hand. Not measured: any effect on context or cost.
+
 ## Next-release follow-ups (Coding v6.12)
 
 These change released Coding playbook text, so they wait for the release and are listed here, not applied:
@@ -103,6 +115,7 @@ These change released Coding playbook text, so they wait for the release and are
 - `START_HERE.md`, first hour, step 3, and `BOOTSTRAP/PROJECT_LAUNCH.md`, repository and instructions item: copy `SKILLS/` into the project's `.claude/skills/` beside the two instruction files.
 - A new `SKILLS/` folder in the package, with `SKILLS/INSTALL.md`, and the package manifest lists it.
 - `AGENTS/lead.md`, the resume paragraph, names the skill `playbook-resume`.
+- `OPERATIONS/AGENT_TEAM_CONVENTIONS.md`, convention 7, adds: run tests through `test_digest.py`, which keeps the exit code.
 
 ## Limits
 
@@ -114,7 +127,7 @@ These change released Coding playbook text, so they wait for the release and are
 
 ## Facts relied on
 
-Read on 2026-12-11 from code.claude.com/docs/en (memory, skills, hooks, costs, context-window, changelog pages). The changelog page then listed 2.1.345 (10 December 2026) as the latest release; the local CLI was 2.1.300. The documentation differs from the task brief in these places: hooks that match the same event run in parallel (so there is no "guard first" ordering); the skill description limit is 1,536 characters combined with `when_to_use`; imports stop at four hops; a `Compact instructions` heading is documented as a CLAUDE.md feature in the costs page. The skills page also says: skill bodies are only partly restored after compaction (the first 5,000 tokens each, 25,000 in all); only `name`, `description`, `license`, `compatibility`, `metadata` and `allowed-tools` are accepted outside Claude Code; `SKILL.md` should stay under 500 lines (this candidate sets 150). Later changes add to this list.
+Read on 2026-12-11 from code.claude.com/docs/en (memory, skills, hooks, costs, context-window, changelog pages). The changelog page then listed 2.1.345 (10 December 2026) as the latest release; the local CLI was 2.1.300. The documentation differs from the task brief in these places: hooks that match the same event run in parallel (so there is no "guard first" ordering); the skill description limit is 1,536 characters combined with `when_to_use`; imports stop at four hops; a `Compact instructions` heading is documented as a CLAUDE.md feature in the costs page. The skills page also says: skill bodies are only partly restored after compaction (the first 5,000 tokens each, 25,000 in all); only `name`, `description`, `license`, `compatibility`, `metadata` and `allowed-tools` are accepted outside Claude Code; `SKILL.md` should stay under 500 lines (this candidate sets 150).
 
 ## Checks
 

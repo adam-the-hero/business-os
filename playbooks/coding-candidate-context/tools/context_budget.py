@@ -30,7 +30,8 @@ class BudgetError(Exception):
 
 
 def parse_frontmatter(text: str) -> dict:
-    """Flat 'key: value' lines between the first two '---' lines. Raises BudgetError when it is not that."""
+    """Flat 'key: value' lines between the first two '---' lines; a key with no value may be followed by '  - item' lines.
+    Raises BudgetError when it is not that."""
     lines = text.split("\n")
     if not lines or lines[0].strip() != "---":
         raise BudgetError("no frontmatter")
@@ -39,13 +40,25 @@ def parse_frontmatter(text: str) -> dict:
     except StopIteration:
         raise BudgetError("frontmatter is not closed")
     out = {}
+    last_list = None
     for n, line in enumerate(lines[1:end], 2):
         if not line.strip():
+            continue
+        if line.startswith((" ", "\t")):
+            item = line.strip()
+            if last_list is None or not item.startswith("- ") or not item[2:].strip():
+                raise BudgetError(f"frontmatter line {n} is not a list item of the key above")
+            last_list.append(item[2:].strip())
             continue
         key, sep, value = line.partition(":")
         if not sep or not key.strip() or key != key.strip() or key in out:
             raise BudgetError(f"frontmatter line {n} is not a unique 'key: value'")
-        out[key] = value.strip()
+        value = value.strip()
+        if value == "":
+            out[key] = last_list = []
+        else:
+            out[key] = value
+            last_list = None
     return out
 
 
@@ -66,7 +79,7 @@ def skill_entries(skills_dir: Path) -> list:
         meta = parse_frontmatter(folder.joinpath("SKILL.md").read_text(encoding="utf-8")) if folder.joinpath("SKILL.md").is_file() else None
         if meta is None:
             raise BudgetError(f"{folder.name} has no SKILL.md")
-        if not meta.get("name") or not meta.get("description"):
+        if not isinstance(meta.get("name"), str) or not isinstance(meta.get("description"), str) or not meta["name"] or not meta["description"]:
             raise BudgetError(f"{folder.name} lacks name or description")
         out.append((meta["name"], len(f"{meta['name']}: {meta['description']}\n".encode("utf-8"))))
     return out

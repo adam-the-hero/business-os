@@ -30,6 +30,9 @@ MAX_LINES = 150
 NAME = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 STEP = re.compile(r"^(\d+)\. ")
 PATH = re.compile(r"(?<![\w/.-])((?:[A-Za-z]+/)+[A-Za-z0-9_.-]+\.(?:md|json|py)|[A-Z][A-Z0-9_]+\.(?:md|json))(?![\w/-])")
+SCRIPT_NAME = re.compile(r"\$\{CLAUDE_SKILL_DIR\}/scripts/([A-Za-z0-9_]+\.py)")
+SCRIPT_CALL = re.compile(r'python3 -I "\$\{CLAUDE_SKILL_DIR\}/scripts/([A-Za-z0-9_]+\.py)" \S')
+RULE = 'Bash(python3 -I "${CLAUDE_SKILL_DIR}/scripts/%s" *)'
 PROJECT_SIDE = {"LESSONS.md", "CLAUDE.md", "AGENTS.md", "SKILL.md", "INSTALL.md"}
 
 
@@ -87,6 +90,24 @@ def check_skill(folder: Path, playbook: Path = PLAYBOOK, pkg: Path = PKG) -> lis
     for line in steps:
         if "Source: " not in line:
             errs.append(f"step {STEP.match(line).group(1)} names no source")
+    end = next(i for i in range(1, len(lines)) if lines[i].strip() == "---")
+    body = "\n".join(lines[end + 1:])
+    tools = meta.get("allowed-tools", [])
+    if not isinstance(tools, list):
+        errs.append("allowed-tools must be a YAML list")
+        tools = []
+    used = set(SCRIPT_NAME.findall(body))
+    called = set(SCRIPT_CALL.findall(body))
+    for name in sorted(used):
+        if not (folder / "scripts" / name).is_file():
+            errs.append(f"refers to scripts/{name}, which does not exist")
+        if RULE % name not in tools:
+            errs.append(f"no allowed-tools rule for scripts/{name}")
+        if name not in called:
+            errs.append(f"calls scripts/{name} without an argument")
+    for t in tools:
+        if not any(t == RULE % n for n in used):
+            errs.append(f"allowed-tools entry {t!r} matches no script the body calls")
     for token in referenced_paths(text):
         if not (playbook / token).exists() and not (pkg / token).exists() and not (folder / token).exists():
             errs.append(f"refers to {token}, which does not exist")
@@ -126,6 +147,10 @@ class RealSkills(unittest.TestCase):
         self.assertTrue(named)
         self.assertEqual(set(), named - EXPECTED)
         self.assertEqual(EXPECTED, named)
+
+    def test_scripts_are_where_the_skills_say_and_only_two_skills_have_them(self):
+        have = {p.parent.parent.name: sorted(x.name for x in p.parent.iterdir()) for p in SKILLS.glob("*/scripts/*.py") if p.is_file()}
+        self.assertEqual({"playbook-resume": ["resume_reconcile.py"], "playbook-freeze-and-verify": ["ci_poll.py", "test_digest.py"]}, have)
 
     def test_install_guide_exists_and_is_not_inside_a_skill_folder(self):
         self.assertTrue((SKILLS / "INSTALL.md").is_file())
@@ -228,6 +253,36 @@ class NegativeControls(unittest.TestCase):
 
     def test_backticked_file_missing(self):
         self.assertReported(VALID.replace("`OPERATIONS/DISK.md`", "`TEMPLATES/NOT_THERE.md`"), "NOT_THERE.md")
+
+    CALL = '3. Run `python3 -I "${CLAUDE_SKILL_DIR}/scripts/tool.py" --repo .` now. Source: START_HERE.md, First hour, step 1.\n'
+    RULE_LINE = 'allowed-tools:\n  - Bash(python3 -I "${CLAUDE_SKILL_DIR}/scripts/tool.py" *)\n'
+
+    def with_script(self, body=CALL, tools=RULE_LINE, script=True):
+        if script:
+            (self.folder / "scripts").mkdir(parents=True, exist_ok=True)
+            (self.folder / "scripts" / "tool.py").write_text("print(1)\n")
+        return VALID.replace("---\n\n# Sample", tools + "---\n\n# Sample") + body
+
+    def test_a_script_with_its_rule_passes(self):
+        self.assertEqual([], self.make(self.with_script()))
+
+    def test_script_without_an_allowed_tools_rule(self):
+        self.assertReported(self.with_script(tools=""), "no allowed-tools rule")
+
+    def test_rule_for_a_script_the_body_never_calls(self):
+        self.assertReported(self.with_script(body=""), "matches no script")
+
+    def test_a_script_that_does_not_exist(self):
+        self.assertReported(self.with_script(script=False), "does not exist")
+
+    def test_a_script_called_without_an_argument(self):
+        self.assertReported(self.with_script(body=self.CALL.replace(' --repo .', '')), "without an argument")
+
+    def test_allowed_tools_as_a_plain_string(self):
+        self.assertReported(self.with_script(tools='allowed-tools: Bash(python3 -I "${CLAUDE_SKILL_DIR}/scripts/tool.py" *)\n'), "YAML list")
+
+    def test_a_broader_rule_than_the_script_is_refused(self):
+        self.assertReported(self.with_script(tools='allowed-tools:\n  - Bash(python3 *)\n'), "matches no script")
 
     def test_a_file_that_exists_only_in_the_candidate_is_accepted(self):
         self.assertEqual([], self.make(VALID.replace("`OPERATIONS/DISK.md`", "`SKILLS/INSTALL.md`")))
