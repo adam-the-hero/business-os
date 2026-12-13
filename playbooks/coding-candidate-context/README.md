@@ -60,6 +60,39 @@ Every rule of v6.11 `CORE_RULES.md` and the place it lives in this candidate. "S
 | Delivery profile: release mode, AI data policy, ask-first, unattended cycle | `CLAUDE.md` rules 1, 6 and 7; `playbook-release` |
 | Project-specific pointers | kept |
 
+## Change B: procedures as skills
+
+Problem. v6.11 has 57 Markdown files and no descriptions that let the model choose the right one, and the lead reads the whole of `PLAYBOOK.md` (about 48 KB) at the start.
+
+Change. [SKILLS](SKILLS) holds eight skills, to be copied into a project's `.claude/skills/` ([SKILLS/INSTALL.md](SKILLS/INSTALL.md) says how, how to place them in a monorepo and how to check they load):
+
+| Skill | Covers |
+|---|---|
+| `playbook-route-new-soft` | `ROUTES/NEW_SOFT.md` |
+| `playbook-route-existing-soft` | `ROUTES/EXISTING_SOFT.md` |
+| `playbook-route-config-as-code` | `ROUTES/CONFIG_AS_CODE.md` |
+| `playbook-freeze-and-verify` | freeze, proof, exit codes, reviewer roles by tier (`PLAYBOOK.md` sections 4, 6 and 7, the team conventions) |
+| `playbook-resume` | session start and resume after compaction or restart (`DURABLE_MEMORY.md`, `DISK.md`, `AGENTS/lead.md`) |
+| `playbook-release` | release profiles, enforcement limits, read-back, release notes |
+| `playbook-lessons` | the lessons loop |
+| `playbook-project-launch` | one-time setup, started by a person: `disable-model-invocation: true` |
+
+Each `SKILL.md` has a `name` equal to its folder name and a `description` that starts with "Use when". The body is a numbered procedure of at most 150 lines, with no reasoning, and every step ends with its source in v6.11 (file and section). The skills point to the long documents by path and do not copy them. Roles stay subagent files in `AGENTS/`; there is no skill per role. No skill for CI cost or security is included: the material has no procedure that stands apart from `PLAYBOOK.md` sections 10 and 11 and `SECURITY/CONTINUOUS_SECURITY.md`, which the release and launch skills already cite.
+
+Evidence: TESTED LOCALLY (`tests/test_skills.py`: frontmatter, name against folder, length limits, every referenced file exists, a source on every step; each rule has a negative fixture). That Claude Code loads them, picks the right one from a description, and re-attaches them after compaction is SPECIFIED from the documentation only.
+
+### Static size of the start reading
+
+`tools/context_budget.py` adds up file sizes in bytes. It is not token use and not measured consumption. Before: `START_HERE.md`, `CORE_RULES.md`, `PLAYBOOK.md`, one route, `TEMPLATES/CLAUDE.md`, `TEMPLATES/AGENTS.md` and `AGENTS/lead.md` of v6.11. After: this candidate's `TEMPLATES/CLAUDE.md`, the released `TEMPLATES/AGENTS.md`, and the name and description of every skill (all eight counted, although one is not offered to the model).
+
+| Route | Before (bytes) | After (bytes) |
+|---|---|---|
+| NEW_SOFT | 78280 | 10026 |
+| EXISTING_SOFT | 78438 | 10026 |
+| CONFIG_AS_CODE | 77168 | 10026 |
+
+Read this table with care. The after figure leaves out everything that is read later on demand: a skill body when it is invoked, and the long documents a skill points to. `AGENTS/lead.md` is not in the after figure because its start-up duties moved to `CLAUDE.md` and the resume skill; the file itself is unchanged. A byte is not a token, a model can read more or fewer files than listed, and no run was measured. Do not read the gap as a saving. `tests/test_context_budget.py` fails when this table is out of date; regenerate it with `python3 -I tools/context_budget.py --route NAME`.
+
 ## Next-release follow-ups (Coding v6.12)
 
 These change released Coding playbook text, so they wait for the release and are listed here, not applied:
@@ -67,6 +100,9 @@ These change released Coding playbook text, so they wait for the release and are
 - `TEMPLATES/CLAUDE.md` is replaced by the template in this folder.
 - `START_HERE.md`, first hour, step 3: "Create a short root `TEMPLATES/CLAUDE.md` and `TEMPLATES/AGENTS.md`" gains one sentence: the project `CLAUDE.md` imports `AGENTS.md` with `@AGENTS.md`.
 - `START_HERE.md`, first hour, step 4: "Read `CORE_RULES.md`, `PLAYBOOK.md` and one `ROUTES/` file" names the route skills of change B.
+- `START_HERE.md`, first hour, step 3, and `BOOTSTRAP/PROJECT_LAUNCH.md`, repository and instructions item: copy `SKILLS/` into the project's `.claude/skills/` beside the two instruction files.
+- A new `SKILLS/` folder in the package, with `SKILLS/INSTALL.md`, and the package manifest lists it.
+- `AGENTS/lead.md`, the resume paragraph, names the skill `playbook-resume`.
 
 ## Limits
 
@@ -78,7 +114,7 @@ These change released Coding playbook text, so they wait for the release and are
 
 ## Facts relied on
 
-Read on 2026-12-11 from code.claude.com/docs/en (memory, skills, hooks, costs, context-window, changelog pages). The changelog page then listed 2.1.345 (10 December 2026) as the latest release; the local CLI was 2.1.300. The documentation differs from the task brief in these places: hooks that match the same event run in parallel (so there is no "guard first" ordering); the skill description limit is 1,536 characters combined with `when_to_use`; imports stop at four hops; a `Compact instructions` heading is documented as a CLAUDE.md feature in the costs page. Later changes add to this list.
+Read on 2026-12-11 from code.claude.com/docs/en (memory, skills, hooks, costs, context-window, changelog pages). The changelog page then listed 2.1.345 (10 December 2026) as the latest release; the local CLI was 2.1.300. The documentation differs from the task brief in these places: hooks that match the same event run in parallel (so there is no "guard first" ordering); the skill description limit is 1,536 characters combined with `when_to_use`; imports stop at four hops; a `Compact instructions` heading is documented as a CLAUDE.md feature in the costs page. The skills page also says: skill bodies are only partly restored after compaction (the first 5,000 tokens each, 25,000 in all); only `name`, `description`, `license`, `compatibility`, `metadata` and `allowed-tools` are accepted outside Claude Code; `SKILL.md` should stay under 500 lines (this candidate sets 150). Later changes add to this list.
 
 ## Checks
 
