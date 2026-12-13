@@ -1,0 +1,19 @@
+{
+  "digest": "${CLAUDE_PROJECT_DIR}/.claude/skills/playbook-freeze-and-verify/scripts/test_digest.py",
+  "default_timeout_seconds": 110,
+  "runners": [
+    {"match": ["npm", "test"]},
+    {"match": ["npm", "run", "test"]},
+    {"match": ["npx", "jest"]},
+    {"match": ["npx", "vitest", "run"]},
+    {"match": ["pytest"]},
+    {"match": ["python3", "-m", "pytest"]},
+    {"match": ["python3", "-m", "unittest"]},
+    {"match": ["python3", "-I", "-m", "unittest"]},
+    {"match": ["python3", "-I", "-B", "-m", "unittest"]},
+    {"match": ["go", "test"]},
+    {"match": ["cargo", "test"]},
+    {"match": ["flutter", "test"]},
+    {"match": ["dart", "test"]}
+  ]
+}

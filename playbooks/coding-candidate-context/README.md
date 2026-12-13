@@ -105,6 +105,22 @@ Change. Three scripts, called through `${CLAUDE_SKILL_DIR}` and pre-approved in 
 
 All three are Python 3.9 or later, standard library only, no shell, every subprocess has a time limit, and they mark their result `self_attested_only`. Evidence: TESTED LOCALLY (`tests/test_resume_reconcile.py`, `tests/test_test_digest.py`, `tests/test_ci_poll.py`, with fake `git` and `gh` on `PATH`; negative controls include a failing command, no `gh`, damaged JSON, a timeout, a signal and a second poller). Against real `gh` they were only tried read-only by hand. Not measured: any effect on context or cost.
 
+## Change D: output limits and code intelligence pointers
+
+Problem. Test logs and file reads fill the context. The Claude Code costs page trims test output with `| tail`, which hides the exit code and breaks convention 7 of the playbook.
+
+Change.
+
+- `CONTROL/scripts/output_trim_hook.py`: a `PreToolUse` hook for the Bash tool. A command that is one simple call of a runner listed in a JSON file (`CONTROL/examples/output_trim_runners.json`) is rewritten to run the same words through `test_digest.py`, so the exit code survives. Pipes, lists, redirects, substitutions, globs, comments, background runs, commands already wrapped in `heavy_run.py` or `test_digest.py`, and other tools are left alone. It is a convenience, not a security control: it never allows, denies or asks, and a damaged event or configuration lets the command through unchanged with exit 0.
+- `CONTROL/examples/claude_hook_fragment_with_trim.json`: the released guard entry unchanged, then the trim entry. Append the second object to your existing `PreToolUse` array; do not replace the array.
+- `OPERATIONS/CONTEXT_BUDGET.md`: 43 lines of pointers (code intelligence plugin, subagents, `/usage`, `Read` deny rules). No promised saving.
+
+Minimum Claude Code version: the changelog first lists PreToolUse `updatedInput` in 2.0.10. Version 2.1.326 improved how a rewrite is kept when more than one hook answers a call, so use that or later. `onFailure` (used by the guard entry) needs 2.1.295. The local CLI at the time of writing was 2.1.300.
+
+Two behaviours to know, both from the hooks documentation. First, hooks that match one event run in parallel, so the order in the file is not an order of execution. The two hooks here do not depend on order: each sees the original input, and a guard denial wins over any rewrite (`deny` outranks the other decisions). Second, the rewritten command is checked against your permission rules as rewritten: a rule that allowed `npm test` does not allow its wrapped form, so a prompt can appear. Do not add an allow rule for `test_digest.py`: it would approve any command passed through it. In auto mode a hook change without a `permissionDecision` can be denied once ("a hook changed this call's input after auto mode reviewed it").
+
+Evidence: TESTED LOCALLY (`tests/test_output_trim_hook.py`, including a fake runner that fails and whose exit code reaches the end, and a control showing that the `tail` filter would hide it; `tests/test_context_doc.py`). The hook was not run inside a live Claude Code session.
+
 ## Next-release follow-ups (Coding v6.12)
 
 These change released Coding playbook text, so they wait for the release and are listed here, not applied:
@@ -116,6 +132,8 @@ These change released Coding playbook text, so they wait for the release and are
 - A new `SKILLS/` folder in the package, with `SKILLS/INSTALL.md`, and the package manifest lists it.
 - `AGENTS/lead.md`, the resume paragraph, names the skill `playbook-resume`.
 - `OPERATIONS/AGENT_TEAM_CONVENTIONS.md`, convention 7, adds: run tests through `test_digest.py`, which keeps the exit code.
+- `CONTROL/README.md` and `CONTROL/examples/`: the trim hook, its runner list and the combined settings fragment; `CONTROL/scripts/` gains `output_trim_hook.py` and its tests.
+- `OPERATIONS/CONTEXT_BUDGET.md` is added; `START_HERE.md` links it once.
 
 ## Limits
 
@@ -127,7 +145,7 @@ These change released Coding playbook text, so they wait for the release and are
 
 ## Facts relied on
 
-Read on 2026-12-11 from code.claude.com/docs/en (memory, skills, hooks, costs, context-window, changelog pages). The changelog page then listed 2.1.345 (10 December 2026) as the latest release; the local CLI was 2.1.300. The documentation differs from the task brief in these places: hooks that match the same event run in parallel (so there is no "guard first" ordering); the skill description limit is 1,536 characters combined with `when_to_use`; imports stop at four hops; a `Compact instructions` heading is documented as a CLAUDE.md feature in the costs page. The skills page also says: skill bodies are only partly restored after compaction (the first 5,000 tokens each, 25,000 in all); only `name`, `description`, `license`, `compatibility`, `metadata` and `allowed-tools` are accepted outside Claude Code; `SKILL.md` should stay under 500 lines (this candidate sets 150).
+Read on 2026-12-11 from code.claude.com/docs/en (memory, skills, hooks, costs, context-window, changelog pages). The changelog page then listed 2.1.345 (10 December 2026) as the latest release; the local CLI was 2.1.300. The documentation differs from the task brief in these places: hooks that match the same event run in parallel (so there is no "guard first" ordering); the skill description limit is 1,536 characters combined with `when_to_use`; imports stop at four hops; a `Compact instructions` heading is documented as a CLAUDE.md feature in the costs page. The skills page also says: skill bodies are only partly restored after compaction (the first 5,000 tokens each, 25,000 in all); only `name`, `description`, `license`, `compatibility`, `metadata` and `allowed-tools` are accepted outside Claude Code; `SKILL.md` should stay under 500 lines (this candidate sets 150). The hooks page says matching hooks run in parallel and `updatedInput` is checked against permission rules as returned; it states no minimum version for `updatedInput`, so the changelog was used (2.0.10). The costs page example for trimming test output uses `| tail`, which this candidate replaces.
 
 ## Checks
 
